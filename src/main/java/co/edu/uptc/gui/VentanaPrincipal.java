@@ -41,10 +41,10 @@ public class VentanaPrincipal extends JFrame {
         //carga los libros, clientes y compras guardados en los JSON
         AlmacenJson.cargarTodo(inventario, repositorioClientes, repositorioCompras);
 
-        panelInicioSesion = new PanelInicioSesion(this, repositorioClientes);
-        panelRegistro = new PanelRegistro(this, repositorioClientes);
+        panelInicioSesion = new PanelInicioSesion(this);
+        panelRegistro = new PanelRegistro(this);
         panelCatalogo = new PanelCatalogo(this, inventario);
-        panelCarrito = new PanelCarrito(this, inventario, repositorioCompras);
+        panelCarrito = new PanelCarrito(this, inventario);
         panelPerfil = new PanelPerfil(this, repositorioClientes, repositorioCompras);
 
         panelActual.add(panelInicioSesion, "login");

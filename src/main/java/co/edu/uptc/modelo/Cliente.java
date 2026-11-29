@@ -1,34 +1,39 @@
 package co.edu.uptc.modelo;
 
 public class Cliente {
+    private int idCliente;
     private String nombreCompleto;
     private String correo;
-    private String contraseña;
+    private String contrasena; // esta linea para guardar el HASH, no la contraseña real
     private String direccionEnvio;
     private String telefono;
     private String tipoCliente;
-// Representa al usuario que inicia sesión en la tienda.
-// No se conecta a ninguna base de datos: solo valida que los campos
-// del login no estén vacíos.
-    public Cliente(String nombreCompleto, String correo, String contraseña,
-                   String direccionEnvio, String telefono, String tipoCliente) {
+    private String rol;
+
+    // Constructor vacío y constructores para facilitar la creación
+    public Cliente() {}
+
+    public Cliente(String nombreCompleto, String correo, String contrasena, String direccionEnvio, String telefono, String tipoCliente, String rol) {
         this.nombreCompleto = nombreCompleto;
         this.correo = correo;
-        this.contraseña = contraseña;
+        this.contrasena = contrasena;
         this.direccionEnvio = direccionEnvio;
         this.telefono = telefono;
         this.tipoCliente = tipoCliente;
-    }
-// Valida las credenciales ingresadas. 
-// Retorna true solo si tanto el nombre como la contraseña 
-// fueron diligenciados.
-    public boolean verificarContraseña(String contraseñaIngresada) {
-        return contraseña != null && contraseña.equals(contraseñaIngresada);
+        this.rol = rol;
     }
 
     public boolean esPremium() {
         return "Premium".equalsIgnoreCase(tipoCliente);
     }
+    
+    public boolean esAdmin() {
+        return "ADMIN".equalsIgnoreCase(rol);
+    }
+
+    // Getters y Setters
+    public int getIdCliente() { return idCliente; }
+    public void setIdCliente(int idCliente) { this.idCliente = idCliente; }
 
     public String getNombreCompleto() { return nombreCompleto; }
     public void setNombreCompleto(String nombreCompleto) { this.nombreCompleto = nombreCompleto; }
@@ -36,8 +41,8 @@ public class Cliente {
     public String getCorreo() { return correo; }
     public void setCorreo(String correo) { this.correo = correo; }
 
-    public String getContraseña() { return contraseña; }
-    public void setContraseña(String contraseña) { this.contraseña = contraseña; }
+    public String getContrasena() { return contrasena; }
+    public void setContrasena(String contrasena) { this.contrasena = contrasena; }
 
     public String getDireccionEnvio() { return direccionEnvio; }
     public void setDireccionEnvio(String direccionEnvio) { this.direccionEnvio = direccionEnvio; }
@@ -47,4 +52,7 @@ public class Cliente {
 
     public String getTipoCliente() { return tipoCliente; }
     public void setTipoCliente(String tipoCliente) { this.tipoCliente = tipoCliente; }
+
+    public String getRol() { return rol; }
+    public void setRol(String rol) { this.rol = rol; }
 }

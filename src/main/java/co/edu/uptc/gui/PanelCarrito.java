@@ -8,15 +8,14 @@ import co.edu.uptc.modelo.Carrito;
 import co.edu.uptc.modelo.Compra;
 import co.edu.uptc.modelo.ItemCarrito;
 import co.edu.uptc.datos.Inventario;
-import co.edu.uptc.datos.RepositorioCompras;
+import co.edu.uptc.datos.AlmacenJson;
+import co.edu.uptc.servicio.CompraServicio;
 
-// Pantalla del carrito: muestra los libros agregados, los totales
-// (subtotal, IVA, descuento, total) y permite finalizar la compra.
 public class PanelCarrito extends JPanel {
 
     private VentanaPrincipal ventana;
     private Inventario inventario;
-    private RepositorioCompras repositorioCompras;
+    private CompraServicio compraServicio = new CompraServicio();
 
     private DefaultTableModel modeloTabla;
     private JTable tablaCarrito;
@@ -26,10 +25,9 @@ public class PanelCarrito extends JPanel {
     private JLabel etiquetaTotal = new JLabel();
     private JComboBox<String> comboMetodoPago = new JComboBox<>(new String[]{"Tarjeta", "Efectivo", "Transferencia"});
 
-    public PanelCarrito(VentanaPrincipal ventana, Inventario inventario, RepositorioCompras repositorioCompras) {
+    public PanelCarrito(VentanaPrincipal ventana, Inventario inventario) {
         this.ventana = ventana;
         this.inventario = inventario;
-        this.repositorioCompras = repositorioCompras;
         construirInterfaz();
     }
 
@@ -46,7 +44,7 @@ public class PanelCarrito extends JPanel {
 
         modeloTabla = new DefaultTableModel(new String[]{"Libro", "Cantidad", "Subtotal"}, 0) {
             @Override
-            public boolean isCellEditable(int fila, int columna) { return false; } // tabla de solo lectura
+            public boolean isCellEditable(int fila, int columna) { return false; }
         };
         tablaCarrito = new JTable(modeloTabla);
         add(new JScrollPane(tablaCarrito), BorderLayout.CENTER);
@@ -80,11 +78,13 @@ public class PanelCarrito extends JPanel {
         add(panelInferior, BorderLayout.SOUTH);
     }
 
-    // Repinta la tabla y recalcula los totales a partir del carrito compartido.
-    // Se llama cada vez que el carrito cambia (agregar, eliminar, finalizar).
     public void actualizarVista(Cliente cliente) {
         modeloTabla.setRowCount(0);
         Carrito carrito = ventana.getCarrito();
+        
+        // Guardamos el carrito en JSON cada vez que se actualiza la vista
+        AlmacenJson.guardarCarrito(carrito);
+
         for (ItemCarrito item : carrito.getItems()) {
             modeloTabla.addRow(new Object[]{
                     item.getLibro().getTitulo(),
@@ -109,9 +109,6 @@ public class PanelCarrito extends JPanel {
         actualizarVista(ventana.getClienteActual());
     }
 
-    // Revalida que haya stock suficiente (pudo cambiar desde que se agregó al carrito),
-    // crea la Compra, descuenta el inventario, la guarda en el repositorio
-    // y muestra el recibo generado
     private void finalizarCompra() {
         Carrito carrito = ventana.getCarrito();
         if (carrito.estaVacio()) {
@@ -122,7 +119,7 @@ public class PanelCarrito extends JPanel {
         for (ItemCarrito item : carrito.getItems()) {
             if (item.getCantidad() > item.getLibro().getCantidadDisponible()) {
                 JOptionPane.showMessageDialog(this,
-                        "\"" + item.getLibro().getTitulo() + "\" ya no tiene suficiente inventario disponible.",
+                        "\"" + item.getLibro().getTitulo() + "\" ya no tiene suficiente inventario.",
                         "Error", JOptionPane.ERROR_MESSAGE);
                 return;
             }
@@ -132,14 +129,20 @@ public class PanelCarrito extends JPanel {
         Cliente cliente = ventana.getClienteActual();
 
         Compra compra = new Compra(cliente, carrito, metodoPago);
-        compra.actualizarInventario(inventario);
-        repositorioCompras.registrarCompra(compra);
+        
+        // LLAMAMOS AL SERVICIO (Guarda en MySQL y en TXT)
+        if (compraServicio.procesarCompra(compra)) {
+            JTextArea areaRecibo = new JTextArea(compra.generarRecibo());
+            areaRecibo.setEditable(false);
+            JOptionPane.showMessageDialog(this, new JScrollPane(areaRecibo), "Compra Finalizada", JOptionPane.INFORMATION_MESSAGE);
 
-        JTextArea areaRecibo = new JTextArea(compra.generarRecibo());
-        areaRecibo.setEditable(false);
-        JOptionPane.showMessageDialog(this, new JScrollPane(areaRecibo), "Compra Finalizada", JOptionPane.INFORMATION_MESSAGE);
-
-        carrito.vaciar(); // el carrito queda listo para una próxima compra
-        actualizarVista(cliente);
+            carrito.vaciar(); 
+            AlmacenJson.guardarCarrito(carrito); // Guardamos el carrito vacío en JSON
+            
+            // Recargamos los libros para que se vea el nuevo stock
+            ventana.mostrarPanelCatalogo(); 
+        } else {
+            JOptionPane.showMessageDialog(this, "Error al procesar la compra en la base de datos.", "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 }

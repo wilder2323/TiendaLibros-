@@ -4,6 +4,7 @@ import co.edu.uptc.modelo.Cliente;
 import co.edu.uptc.modelo.Compra;
 import co.edu.uptc.modelo.ItemCarrito;
 import co.edu.uptc.modelo.Libro;
+import co.edu.uptc.modelo.Carrito;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -32,6 +33,7 @@ public class AlmacenJson {
     private static final Path ARCHIVO_LIBROS = CARPETA.resolve("libros.json");
     private static final Path ARCHIVO_CLIENTES = CARPETA.resolve("clientes.json");
     private static final Path ARCHIVO_COMPRAS = CARPETA.resolve("compras.json");
+    private static final Path ARCHIVO_CARRITO = CARPETA.resolve("carrito.json"); // <-- NUEVO
 
     // Gson con sangría (para que el archivo sea legible) y sin escapar tildes ni símbolos
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -61,7 +63,7 @@ public class AlmacenJson {
             JsonObject o = e.getAsJsonObject();
             repositorio.getClientes().add(new Cliente(
                     texto(o, "nombreCompleto"), texto(o, "correo"), texto(o, "contrasena"),
-                    texto(o, "direccionEnvio"), texto(o, "telefono"), texto(o, "tipoCliente")));
+                    texto(o, "direccionEnvio"), texto(o, "telefono"), texto(o, "tipoCliente"), "CLIENTE"));
         }
     }
 
@@ -112,7 +114,8 @@ public class AlmacenJson {
             JsonObject o = new JsonObject();
             o.addProperty("nombreCompleto", c.getNombreCompleto());
             o.addProperty("correo", c.getCorreo());
-            o.addProperty("contrasena", c.getContraseña());
+            // Nota: Ahora la contraseña es un hash, así que la guardamos tal cual
+            o.addProperty("contrasena", c.getContrasena());
             o.addProperty("direccionEnvio", c.getDireccionEnvio());
             o.addProperty("telefono", c.getTelefono());
             o.addProperty("tipoCliente", c.getTipoCliente());
@@ -146,9 +149,39 @@ public class AlmacenJson {
         escribir(ARCHIVO_COMPRAS, lista);
     }
 
-    // Lectura y escritura de archivos
+    // ==========================================
+    // PERSISTENCIA DEL CARRITO EN JSON (NUEVO)
+    // ==========================================
+    
+    public static void guardarCarrito(Carrito carrito) {
+        JsonArray lista = new JsonArray();
+        for (ItemCarrito item : carrito.getItems()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("isbn", item.getLibro().getIsbn());
+            o.addProperty("cantidad", item.getCantidad());
+            lista.add(o);
+        }
+        escribir(ARCHIVO_CARRITO, lista);
+    }
 
-    // Si el archivo no existe todavía (o está dañado), devuelve una lista vacía
+    public static void cargarCarrito(Carrito carrito, Inventario inventario) {
+        carrito.vaciar(); // Limpiamos el carrito actual antes de cargar
+        for (JsonElement e : leerArreglo(ARCHIVO_CARRITO)) {
+            JsonObject o = e.getAsJsonObject();
+            String isbn = texto(o, "isbn");
+            int cantidad = entero(o, "cantidad");
+            
+            Libro libro = inventario.buscarPorIsbn(isbn);
+            if (libro != null) {
+                carrito.agregarLibro(libro, cantidad);
+            }
+        }
+    }
+
+    // ==========================================
+    // LECTURA Y ESCRITURA DE ARCHIVOS
+    // ==========================================
+
     private static JsonArray leerArreglo(Path archivo) {
         if (!Files.exists(archivo)) return new JsonArray();
         try (Reader lector = Files.newBufferedReader(archivo, StandardCharsets.UTF_8)) {
@@ -169,9 +202,6 @@ public class AlmacenJson {
             System.err.println("No se pudo guardar " + archivo + ": " + e.getMessage());
         }
     }
-
-    // Utilidades para sacar datos de un objeto JSON ya leído
-    // (si falta un campo devuelven "" o 0 en vez de romper el programa)
 
     private static String texto(JsonObject o, String clave) {
         return (o.has(clave) && !o.get(clave).isJsonNull()) ? o.get(clave).getAsString() : "";

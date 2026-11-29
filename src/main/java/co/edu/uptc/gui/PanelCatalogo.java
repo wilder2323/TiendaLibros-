@@ -2,16 +2,21 @@ package co.edu.uptc.gui;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.List;
 import co.edu.uptc.modelo.Libro;
 import co.edu.uptc.datos.Inventario;
+import co.edu.uptc.servicio.LibroServicio;
 
 // Pantalla principal después del login.
-// Muestra solo los libros disponibles, permite agregarlos al carrito,
-// y conserva los botones de administración (Añadir, Eliminar, Actualizar).
+// Muestra los libros, permite agregarlos al carrito,
+// y conserva los botones de administración conectados a MySQL.
 public class PanelCatalogo extends JPanel {
 
     private VentanaPrincipal ventana;
     private Inventario inventario;
+    
+    // CONECTA CON LA CAPA DE SERVICIO
+    private LibroServicio libroServicio = new LibroServicio();
 
     private DefaultListModel<Libro> modeloLista = new DefaultListModel<>();
     private JList<Libro> tablaLibros = new JList<>(modeloLista);
@@ -85,10 +90,23 @@ public class PanelCatalogo extends JPanel {
         add(centro, BorderLayout.CENTER);
     }
 
-    // Vuelve a leer del inventario solo los libros disponibles y los muestra en la lista
+    // Método que lee los libros directamente de MySQL a través del Servicio
     public void cargarLibros() {
         modeloLista.clear();
-        for (Libro l : inventario.listarDisponibles()) modeloLista.addElement(l);
+        
+        // 1. Traemos los libros reales desde MySQL
+        List<Libro> librosBD = libroServicio.obtenerTodos();
+        
+        // 2. Sincronizamos el inventario local
+        inventario.listaLibros().clear();
+        inventario.listaLibros().addAll(librosBD);
+        
+        // 3. Mostramos en pantalla solo los que tienen stock
+        for (Libro l : librosBD) {
+            if (l.getCantidadDisponible() > 0) {
+                modeloLista.addElement(l);
+            }
+        }
         mostrarInfo();
     }
 
@@ -96,8 +114,6 @@ public class PanelCatalogo extends JPanel {
         return tablaLibros.getSelectedValue();
     }
 
-    // Muestra los detalles del libro seleccionado y habilita "Agregar al Carrito"
-    // solo si todavía quedan unidades disponibles
     private void mostrarInfo() {
         Libro l = libroSeleccionado();
         if (l == null) {
@@ -109,8 +125,6 @@ public class PanelCatalogo extends JPanel {
         }
     }
 
-    // Valida la cantidad ingresada (numérica, mínimo 1, no mayor al stock)
-    // y, si todo está bien, agrega el libro al carrito compartido de la ventana
     private void agregarAlCarrito() {
         Libro l = libroSeleccionado();
         if (l == null) return;
@@ -133,8 +147,6 @@ public class PanelCatalogo extends JPanel {
         }
     }
 
-    // Formulario reutilizado tanto para Añadir como para Actualizar.
-    // Si es actualización, precarga los datos y bloquea el ISBN (no se puede cambiar).
     private void abrirFormulario(boolean actualizar) {
         Libro existente = actualizar ? libroSeleccionado() : null;
         if (actualizar && existente == null) {
@@ -175,7 +187,7 @@ public class PanelCatalogo extends JPanel {
 
         if (actualizar) {
             campoIsbn.setText(existente.getIsbn());
-            campoIsbn.setEnabled(false); // el ISBN no se puede modificar en una actualización
+            campoIsbn.setEnabled(false);
             campoTitulo.setText(existente.getTitulo());
             campoAutor.setText(existente.getAutor());
             campoGenero.setText(existente.getCategoria());
@@ -192,8 +204,6 @@ public class PanelCatalogo extends JPanel {
         c.gridy = etiquetas.length * 2;
         dialogo.add(etiquetaError, c);
 
-        // Valida ISBN (obligatorio y único), título, autor, año (1900 a hoy),
-        // precio (mayor que 0) y cantidad (no negativa) antes de guardar
         JButton botonGuardar = new JButton("Guardar");
         botonGuardar.addActionListener(e -> {
             String isbn = campoIsbn.getText().trim();
@@ -221,6 +231,7 @@ public class PanelCatalogo extends JPanel {
                 int cantidad = Integer.parseInt(campoCantidadLibro.getText().trim());
                 if (cantidad < 0) { etiquetaError.setText("La cantidad no puede ser negativa."); return; }
 
+                // CAMBIA LA LÓGICA PARA USAR EL SERVICIO (Base de Datos)
                 if (actualizar) {
                     existente.setTitulo(titulo);
                     existente.setAutor(autor);
@@ -231,14 +242,27 @@ public class PanelCatalogo extends JPanel {
                     existente.setPrecio(precio);
                     existente.setCantidadDisponible(cantidad);
                     existente.setFormatoLibro((String) campoFormato.getSelectedItem());
-                    inventario.actualizarLibro(existente);
+                    
+                    if(libroServicio.actualizarLibro(existente)) {
+                        JOptionPane.showMessageDialog(dialogo, "Libro actualizado correctamente en la BD.");
+                    } else {
+                        etiquetaError.setText("Error al actualizar en la base de datos.");
+                        return;
+                    }
                 } else {
                     Libro nuevo = new Libro(isbn, titulo, autor, anio, campoGenero.getText().trim(),
                             campoEditorial.getText().trim(), paginas, precio, cantidad,
                             (String) campoFormato.getSelectedItem());
-                    inventario.agregarLibro(nuevo);
+                    
+                    if(libroServicio.registrarLibro(nuevo)) {
+                        JOptionPane.showMessageDialog(dialogo, "Libro guardado correctamente en la BD.");
+                    } else {
+                        etiquetaError.setText("Error: Quizás el ISBN ya existe en la BD.");
+                        return;
+                    }
                 }
-                cargarLibros();
+                
+                cargarLibros(); 
                 dialogo.dispose();
             } catch (NumberFormatException ex) {
                 etiquetaError.setText("Año, N° de Páginas, Precio y Cantidad deben ser numéricos.");
@@ -252,24 +276,31 @@ public class PanelCatalogo extends JPanel {
         dialogo.setVisible(true);
     }
 
-    // No permite eliminar un libro si ya tiene ventas registradas,
-    // según la regla del documento
     private void eliminarLibro() {
         Libro libro = libroSeleccionado();
         if (libro == null) {
             JOptionPane.showMessageDialog(this, "Selecciona un libro para eliminar.");
             return;
         }
+        
+        // Validación de negocio: No eliminar si tiene ventas
         if (ventana.getRepositorioCompras().tieneVentasDe(libro.getIsbn())) {
             JOptionPane.showMessageDialog(this, "No se puede eliminar: este libro tiene ventas asociadas.",
                     "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
+        
         int confirmacion = JOptionPane.showConfirmDialog(this,
                 "¿Eliminar \"" + libro.getTitulo() + "\"?", "Confirmar", JOptionPane.YES_NO_OPTION);
+                
         if (confirmacion == JOptionPane.YES_OPTION) {
-            inventario.eliminarLibro(libro.getIsbn());
-            cargarLibros();
+            // AQUI LLAMA AL SERVICIO PARA BORRAR DE LA BD
+            if (libroServicio.eliminarLibro(libro.getIsbn())) {
+                JOptionPane.showMessageDialog(this, "Libro eliminado de la base de datos.");
+                cargarLibros();
+            } else {
+                JOptionPane.showMessageDialog(this, "Error al eliminar de la base de datos.", "Error", JOptionPane.ERROR_MESSAGE);
+            }
         }
     }
 }
